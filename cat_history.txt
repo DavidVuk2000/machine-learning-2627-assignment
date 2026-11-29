@@ -1,0 +1,8 @@
+Timestamp: 20261129_183557_443226
+Model type: random_forest
+Tested parameter combinations (3):
+  {'n_estimators': 100, 'min_samples_leaf': 10, 'max_features': 'sqrt', 'max_depth': 10}
+  {'n_estimators': 200, 'min_samples_leaf': 2, 'max_features': 'sqrt', 'max_depth': 30}
+  {'n_estimators': 200, 'min_samples_leaf': 2, 'max_features': 0.8, 'max_depth': 20}
+Best parameters: {'n_estimators': 200, 'min_samples_leaf': 2, 'max_features': 0.8, 'max_depth': 20}
+

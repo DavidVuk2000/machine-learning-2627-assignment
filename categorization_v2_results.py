@@ -5,82 +5,63 @@ import joblib
 import matplotlib.pyplot as plt
 import pandas as pd
 from sklearn.metrics import (
-    accuracy_score,
     classification_report,
     confusion_matrix,
     ConfusionMatrixDisplay,
-    f1_score,
 )
-from Data_cleaning import split_data
 
-TARGET = "body_style"
+# ======================================================================
+# Insert file name and model type.
+# ======================================================================
+
 MODEL_TYPE = "random_forest"  # Keep in sync with categorization_v2.py
-DATA_PATH = "data.csv"
-OUTPUT_PREFIX = f"categorization_{MODEL_TYPE}"
+
+# Set this to the run name you want to review, without "_best.joblib".
+OUTPUT_PREFIX = "categorization_rf"
+
 MODEL_PATH = f"models/{OUTPUT_PREFIX}_best.joblib"
 METRICS_PATH = f"results/{OUTPUT_PREFIX}_metrics.json"
 PREDICTIONS_PATH = f"results/{OUTPUT_PREFIX}_test_predictions.csv"
-TUNING_PATH = f"results/{OUTPUT_PREFIX}_tuning.csv"
+
+# ======================================================================
+# Insert plot preferences.
+# ======================================================================
+
+plot_confusion_matrix = False
+show_feature_importance = False
+
+# ======================================================================
+# Loading files.
+# ======================================================================
 
 os.makedirs("results", exist_ok=True)
+missing_files = [
+    path
+    for path in (METRICS_PATH, PREDICTIONS_PATH)
+    if not os.path.exists(path)
+]
+if missing_files:
+    raise FileNotFoundError(
+        f"Required saved results file(s) not found: {', '.join(missing_files)}"
+    )
+
 best_model = joblib.load(MODEL_PATH)
 
-if os.path.exists(METRICS_PATH) and os.path.exists(PREDICTIONS_PATH):
-    with open(METRICS_PATH, encoding="utf-8") as metrics_file:
-        metrics = json.load(metrics_file)
-    test_results = pd.read_csv(PREDICTIONS_PATH)
-    y_true = test_results["y_true"]
-    y_pred = test_results["y_pred"]
-else:
-    print("Saved predictions are missing; recreating them from the saved model (no fitting).")
-    raw = pd.read_csv(DATA_PATH)
-    X_train, X_test, y_train, y_true = split_data(raw, TARGET)
-    y_pred = best_model.predict(X_test)
+with open(METRICS_PATH, encoding="utf-8") as metrics_file:
+    metrics = json.load(metrics_file)
 
-    model_params = best_model.named_steps["model"].get_params()
-    if MODEL_TYPE == "random_forest":
-        param_names = (
-            "n_estimators",
-            "max_depth",
-            "min_samples_leaf",
-            "max_features",
-        )
-    elif MODEL_TYPE == "hist_gradient_boosting":
-        param_names = (
-            "max_iter",
-            "learning_rate",
-            "max_leaf_nodes",
-            "min_samples_leaf",
-            "l2_regularization",
-        )
-    else:
-        raise ValueError(
-            "MODEL_TYPE must be 'random_forest' or 'hist_gradient_boosting'."
-        )
-    best_params = {
-        name: model_params[name]
-        for name in param_names
-    }
-    best_cv_macro_f1 = None
-    if os.path.exists(TUNING_PATH):
-        tuning_results = pd.read_csv(TUNING_PATH)
-        best_cv_macro_f1 = float(tuning_results["mean_test_score"].max())
+test_results = pd.read_csv(PREDICTIONS_PATH)
+y_true = test_results["y_true"]
+y_pred = test_results["y_pred"]
 
-    metrics = {
-        "best_params": best_params,
-        "best_cv_macro_f1": best_cv_macro_f1,
-        "train_accuracy": float(accuracy_score(y_train, best_model.predict(X_train))),
-        "test_accuracy": float(accuracy_score(y_true, y_pred)),
-        "test_macro_f1": float(f1_score(y_true, y_pred, average="macro")),
-    }
-    pd.DataFrame({
-        "y_true": y_true.to_numpy(),
-        "y_pred": y_pred,
-    }).to_csv(PREDICTIONS_PATH, index=False)
-    with open(METRICS_PATH, "w", encoding="utf-8") as metrics_file:
-        json.dump(metrics, metrics_file, indent=2)
+# ======================================================================
+# Displaying metrics and plots.
+# ======================================================================
 
-print("Best parameters:", metrics["best_params"])
+print("======================================================================")
+print(f"Loaded {MODEL_TYPE} model and results from {OUTPUT_PREFIX}.")
+print("======================================================================")
+print("\nBest parameters:", metrics["best_params"])
 best_cv_score = metrics["best_cv_macro_f1"]
 print("Best CV macro F1:", best_cv_score if best_cv_score is not None else "not available")
 print("Train accuracy:", metrics["train_accuracy"])
@@ -95,7 +76,6 @@ print(classification_report(
     zero_division=0,
 ))
 
-plot_confusion_matrix = False
 if plot_confusion_matrix:
     cm = confusion_matrix(y_true, y_pred, labels=best_model.classes_)
     disp = ConfusionMatrixDisplay(
@@ -106,7 +86,6 @@ if plot_confusion_matrix:
     plt.tight_layout()
     plt.show()
 
-show_feature_importance = False
 if show_feature_importance:
     classifier = best_model.named_steps["model"]
     if hasattr(classifier, "feature_importances_"):

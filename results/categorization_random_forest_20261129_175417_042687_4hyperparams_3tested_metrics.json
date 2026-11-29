@@ -1,0 +1,12 @@
+{
+  "best_params": {
+    "n_estimators": 200,
+    "min_samples_leaf": 2,
+    "max_features": 0.8,
+    "max_depth": 20
+  },
+  "best_cv_macro_f1": 0.6765392812694307,
+  "train_accuracy": 0.9286474811389632,
+  "test_accuracy": 0.8311680536430581,
+  "test_macro_f1": 0.6836953938576398
+}
