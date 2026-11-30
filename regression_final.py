@@ -10,12 +10,12 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.pipeline import Pipeline
-from sklearn.model_selection import KFold, cross_validate, GridSearchCV, RandomizedSearchCV
-from sklearn.dummy import DummyRegressor
-from sklearn.linear_model import Ridge
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold, cross_validate, GridSearchCV, RandomizedSearchCV #for the hyperparameter tuning and cross-validation
+from sklearn.dummy import DummyRegressor #the simple predictor that always predicts the median of the training set
+from sklearn.linear_model import Ridge #for the baseline linear regression model
+from sklearn.ensemble import RandomForestRegressor #for the Random Forest model
 from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
-from xgboost import XGBRegressor
+from xgboost import XGBRegressor #for the XGBoost model
 
 from Data_cleaning import split_data, preprocessor
 
@@ -25,8 +25,8 @@ from Data_cleaning import split_data, preprocessor
 # ======================================================================
 TARGET = "sale_price"
 RANDOM_STATE = 42
-N_ITER_RF = 20      # random-search combinations for Random Forest (use 3 for a quick test run)
-N_ITER_XGB = 30     # random-search combinations for XGBoost     (use 3 for a quick test run)
+N_ITER_RF = 20      # random-search combinations for Random Forest
+N_ITER_XGB = 30     # random-search combinations for XGBoost     
 
 os.makedirs("models", exist_ok=True)
 os.makedirs("results", exist_ok=True)
