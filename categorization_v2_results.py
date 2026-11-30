@@ -17,7 +17,7 @@ from sklearn.metrics import (
 MODEL_TYPE = "random_forest"  # Keep in sync with categorization_v2.py
 
 # Set this to the run name you want to review, without "_best.joblib".
-OUTPUT_PREFIX = "categorization_rf"
+OUTPUT_PREFIX = "categorization_random_forest_20261130_104631_4hyperparams_192tested"
 
 MODEL_PATH = f"models/{OUTPUT_PREFIX}_best.joblib"
 METRICS_PATH = f"results/{OUTPUT_PREFIX}_metrics.json"
