@@ -1,0 +1,13 @@
+{
+  "best_params": {
+    "min_samples_leaf": 50,
+    "max_leaf_nodes": 63,
+    "max_iter": 300,
+    "learning_rate": 0.1,
+    "l2_regularization": 10.0
+  },
+  "best_cv_macro_f1": 0.6832873285826245,
+  "train_accuracy": 0.9310051107325383,
+  "test_accuracy": 0.8345806142609112,
+  "test_macro_f1": 0.6946855005981166
+}

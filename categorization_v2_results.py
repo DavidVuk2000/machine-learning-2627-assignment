@@ -14,10 +14,10 @@ from sklearn.metrics import (
 # Insert file name and model type.
 # ======================================================================
 
-MODEL_TYPE = "random_forest"  # Keep in sync with categorization_v2.py
+MODEL_TYPE = "hist_gradient_boosting"  # Keep in sync with categorization_v2.py
 
 # Set this to the run name you want to review, without "_best.joblib".
-OUTPUT_PREFIX = "categorization_random_forest_20261130_104631_4hyperparams_192tested"
+OUTPUT_PREFIX = "categorization_hist_gradient_boosting_20261201_014120_5hyperparams_81tested"
 
 MODEL_PATH = f"models/{OUTPUT_PREFIX}_best.joblib"
 METRICS_PATH = f"results/{OUTPUT_PREFIX}_metrics.json"

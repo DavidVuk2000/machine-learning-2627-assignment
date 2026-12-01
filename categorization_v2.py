@@ -183,5 +183,30 @@ def run_categorization_v2(TARGET = "body_style", MODEL_TYPE="random_forest", RAN
     return
 
 # Running time!
-run_categorization_v2(MODEL_TYPE="random_forest", CUSTOM_PARAMS=True)
-run_categorization_v2(MODEL_TYPE="hist_gradient_boosting", CUSTOM_PARAMS=True)
+run_categorization_v2(MODEL_TYPE="hist_gradient_boosting", CUSTOM_PARAMS=True, CUSTOM_PARAM_DISTRIBUTIONS={
+        "hist_gradient_boosting": {
+            "model__max_iter": [100],
+            "model__learning_rate": [0.03, 0.06, 0.1],
+            "model__max_leaf_nodes": [15, 31, 63],
+            "model__min_samples_leaf": [20, 50, 100],
+            "model__l2_regularization": [0.0, 1.0, 10.0],
+        }
+        })
+run_categorization_v2(MODEL_TYPE="hist_gradient_boosting", CUSTOM_PARAMS=True, CUSTOM_PARAM_DISTRIBUTIONS={
+        "hist_gradient_boosting": {
+            "model__max_iter": [200],
+            "model__learning_rate": [0.03, 0.06, 0.1],
+            "model__max_leaf_nodes": [15, 31, 63],
+            "model__min_samples_leaf": [20, 50, 100],
+            "model__l2_regularization": [0.0, 1.0, 10.0],
+        }
+        })
+run_categorization_v2(MODEL_TYPE="hist_gradient_boosting", CUSTOM_PARAMS=True, CUSTOM_PARAM_DISTRIBUTIONS={
+        "hist_gradient_boosting": {
+            "model__max_iter": [300],
+            "model__learning_rate": [0.03, 0.06, 0.1],
+            "model__max_leaf_nodes": [15, 31, 63],
+            "model__min_samples_leaf": [20, 50, 100],
+            "model__l2_regularization": [0.0, 1.0, 10.0],
+        }
+        })
