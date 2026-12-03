@@ -19,6 +19,7 @@ All randomness is fixed with random_state=42.
 Contents
     Part 1 - Data cleaning and preprocessing (shared by regression and classification)
     Part 1b - Data exploration: EDA figures before and after cleaning
+    Part 1c - Unsupervised learning: PCA + K-means on the cleaned data
     Part 2 - Regression: training and evaluation (target: sale_price)
     Part 3 - Regression: figures and SHAP
     Part 4 - Classification: training and evaluation (target: body_style)
@@ -44,12 +45,15 @@ import shap                                  # SHAP beeswarm plots to interpret 
 from xgboost import XGBRegressor              # for the XGBoost model
 
 from sklearn.base import clone
+from sklearn.cluster import KMeans            # clustering for the unsupervised part
 from sklearn.compose import ColumnTransformer
+from sklearn.decomposition import PCA          # dimensionality reduction for the unsupervised part
 from sklearn.dummy import DummyRegressor      # the simple predictor that always predicts the median of the training set (baseline)
 from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier, HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import Ridge        # for the baseline linear regression model (Ridge Linear Regression model)
+from sklearn.metrics import silhouette_score  # how clearly the K-means clusters are separated (evaluate the differnet number of k)
 from sklearn.metrics import (
     r2_score, mean_squared_error, mean_absolute_error,
     accuracy_score, f1_score, recall_score,
@@ -68,6 +72,7 @@ warnings.filterwarnings("ignore")
 # Which parts to run (see "How to run" above)
 RUN = {
     "exploration":                True,   # Part 1b: EDA figures and statistics
+    "unsupervised":               True,   # Part 1c: PCA + K-means figure
     "regression":                True,   # Part 2: trains Dummy, Ridge, Random Forest, XGBoost (All 4 models)
     "regression_plots":           True,   # Part 3: needs the files saved by Part 2 (the joblib files)
     "classification":             True,   # Part 4: trains Random Forest and HistGradientBoosting
@@ -452,8 +457,100 @@ def run_exploration():
                 ("cat_te", TargetEncoder(), catagorical_columns_other )
 
             ],
-            remainder="drop",   
+            remainder="drop",
         )
+
+
+# ============================================================================
+# PART 1c - Unsupervised learning: PCA + K-means on the cleaned data
+# Outliers were already removed with the z-score rule (Part 1), so here we use
+# dimensionality reduction (PCA) and clustering (K-means) to see whether clear clusters
+# appear in the cleaned data, and what they mean.
+# Figure goes to Figures/unsupervised/. 
+# ============================================================================
+
+def run_unsupervised():
+    """PCA + K-means on the whole cleaned data set: do clear clusters appear?"""
+    os.makedirs("Figures/unsupervised", exist_ok=True)
+
+    # the whole data set after cleaning: the fixed rules (clean_raw) and the z-score
+    # outlier removal, applied to all rows (no train-test split, nothing is trained here)
+    df = clean_raw(pd.read_csv("data.csv"), "sale_price")
+    X_clean, y_clean = clean_data_zscore(df.drop(columns=["sale_price"]), df["sale_price"], "sale_price")
+    cars = X_clean.assign(sale_price=y_clean)               # sale_price is log1p(price)
+
+    # engine_cylinders is left out: a third of it is missing, and filling it with the
+    # median makes artificial stripes instead of real groups
+    features = ["mileage", "year", "sale_price"]
+    X = StandardScaler().fit_transform(cars[features].fillna(cars[features].median()))
+
+    # PCA to two dimensions, only to be able to look at the data
+    pca = PCA(n_components=2, random_state=42)
+    X_pca = pca.fit_transform(X)
+    explained = pca.explained_variance_ratio_
+    print("PCA loadings:\n", pd.DataFrame(pca.components_.T, index=features, columns=["PC1", "PC2"]).round(2))
+
+    # K-means for k = 2..8; the silhouette score says how clearly the clusters are separated
+    # (1 = perfectly separated, 0 = clusters overlap)
+    ks = range(2, 9)
+    silhouettes = []
+    for k in ks:
+        labels = KMeans(n_clusters=k, random_state=42, n_init=10).fit_predict(X)
+        silhouettes.append(silhouette_score(X, labels, sample_size=10000, random_state=42))
+    best_k = ks[int(np.argmax(silhouettes))]
+    print("silhouette per k:", dict(zip(ks, np.round(silhouettes, 3))), "-> best k =", best_k)
+
+    labels = KMeans(n_clusters=best_k, random_state=42, n_init=10).fit_predict(X)
+
+    # what each cluster means: median year, mileage and price
+    profile = cars.assign(cluster=labels).groupby("cluster").agg(
+        n=("year", "size"),
+        year=("year", "median"),
+        mileage=("mileage", "median"),
+        price=("sale_price", lambda s: np.expm1(s).median()),
+    ).sort_values("price")
+    print(profile.round(0).to_string())
+
+    # ---- the figure ----
+    colors = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2"]
+    color_of = dict(zip(profile.index, colors))             # cheapest cluster first
+    fig, (ax, ax_sil) = plt.subplots(1, 2, figsize=(14, 6), gridspec_kw={"width_ratios": [2, 1]})
+
+    # largest clusters first, so the small ones are drawn on top and stay visible
+    for c, row in profile.sort_values("n", ascending=False).iterrows():
+        m = labels == c
+        small = row.n < 0.1 * len(labels)                   # small clusters: bigger, more opaque points
+        ax.scatter(X_pca[m, 0], X_pca[m, 1], s=8 if small else 2, alpha=0.8 if small else 0.3,
+                   color=color_of[c], linewidths=0,
+                   label=f"{row.year:.0f}, {row.mileage / 1000:.0f}k miles, "
+                         f"${row.price / 1000:.1f}k  (n={row.n:,.0f})")
+    ax.set_ylim(top=ax.get_ylim()[1] + 2.5)                 # room for the legend above the points
+    legend = ax.legend(title="Cluster medians: year, mileage, price", frameon=False, markerscale=4,
+                       loc="upper right", fontsize=9, title_fontsize=9)
+    for handle in legend.legend_handles:                    # solid markers in the legend
+        handle.set_alpha(1)
+        handle.set_sizes([30])
+    ax.set_title(f"(a) PCA of the cleaned data, coloured by K-means cluster (k={best_k})", loc="left")
+    ax.set_xlabel(f"PC1 ({explained[0]:.0%} of variance)")
+    ax.set_ylabel(f"PC2 ({explained[1]:.0%} of variance)")
+
+    ax_sil.plot(list(ks), silhouettes, "o-", color="#2a78d6", linewidth=2)
+    ax_sil.plot(best_k, max(silhouettes), "o", color="#eb6834", markersize=10, zorder=3)
+    ax_sil.set_ylim(0, 1)
+    ax_sil.set_title("(b) How clear are the clusters?", loc="left")
+    ax_sil.set_xlabel("Number of clusters k")
+    ax_sil.set_ylabel("Silhouette score")
+
+    for a in (ax, ax_sil):
+        a.spines[["top", "right"]].set_visible(False)
+        a.grid(color="#e5e4df", linewidth=0.6)
+        a.set_axisbelow(True)
+
+    fig.tight_layout()
+    fig.savefig("Figures/unsupervised/pca_kmeans_clusters.png", dpi=200)
+    plt.close(fig)
+    print("saved Figures/unsupervised/pca_kmeans_clusters.png")
+
 
 # ============================================================================
 # PART 2 - Regression: training and evaluation
@@ -1413,6 +1510,9 @@ def show_hyperparameter_plots(
 if __name__ == "__main__":
     if RUN["exploration"]:
         run_exploration()
+
+    if RUN["unsupervised"]:
+        run_unsupervised()
 
     if RUN["regression"]:
         run_regression()
