@@ -1,5 +1,5 @@
 # Regression plots + SHAP - made only from the saved files of regression_final.py (no retraining).
-# Run it after regression_final.py (duplicates-removed run). All figures go to Figures/regression/.
+# Run it after regression_final.py. All figures go to Figures/regression/.
 # Needs: python -m pip install shap
 
 import os
@@ -13,16 +13,13 @@ from sklearn.inspection import permutation_importance
 from sklearn.model_selection import KFold, cross_val_score
 import shap
 
-from Data_cleaning import split_data                     # same cleaning the models were trained with
-import Data_cleaning_with_dups as cleaning_dups          # cleaning version that keeps the duplicates
+from Data_cleaning import split_data          # same cleaning the models were trained with
 
-RESULT_DIR = "results_dedup"            # results of the run without duplicates (the final one)
-MODEL_DIR = "models_dedup"              # models of that same run
-DUPS_RESULT_DIR = "results_with_dups"   # saved run that kept the duplicates (only for the boxplot)
-DUPS_MODEL_DIR = "models_with_dups"
-OUT = "Figures/regression"              # where the figures are saved
-N_SAMPLE_XGB = 3000                     # test cars explained by SHAP for XGBoost
-N_SAMPLE_RF = 300                       # fewer for RF: its trees are fully grown, so SHAP is much slower
+RESULT_DIR = "results"          # output folder of the last regression_final.py run
+MODEL_DIR = "models"            # models of that same run
+OUT = "Figures/regression"      # where the figures are saved
+N_SAMPLE_XGB = 3000             # test cars explained by SHAP for XGBoost
+N_SAMPLE_RF = 300               # fewer for RF: its trees are fully grown, so SHAP is much slower
 os.makedirs(OUT, exist_ok=True)
 
 BLUE, ORANGE, GREY = "#2a78d6", "#eb6834", "#9c9a92"
@@ -103,50 +100,35 @@ style(ax, "R² on log(price) - cross-validation vs test", "", "R²")
 save(fig, "04_cv_vs_test_r2")
 
 
-# 4b. Boxplot of the 5 CV fold scores: duplicates removed vs kept
-#     (Dummy left out: it sits at R2 ~ 0)
+# 4b. Boxplot of the 5 CV fold scores per model: how stable is each model across folds?
+#     (Dummy left out: it sits at R2 ~ 0 and would squash the scale)
 
 CV = KFold(n_splits=5, shuffle=True, random_state=42)        # same folds as in regression_final.py
 BOX_MODELS = ["Ridge", "Random Forest", "XGBoost"]
-VERSIONS = [("Duplicates removed", RESULT_DIR, MODEL_DIR, split_data, BLUE),
-            ("Duplicates kept", DUPS_RESULT_DIR, DUPS_MODEL_DIR, cleaning_dups.split_data, ORANGE)]
 
+X_tr, _, y_tr, _ = split_data(pd.read_csv("data.csv"), "sale_price")
+fold_scores = {}
+# Ridge: per-fold scores were not saved, so recompute them (fast) with the saved best settings
+ridge = clone(joblib.load(f"{MODEL_DIR}/ridge.joblib"))      # same settings, untrained
+fold_scores["Ridge"] = cross_val_score(ridge, X_tr, y_tr, cv=CV, scoring="r2", n_jobs=-1)
+# RF and XGBoost: per-fold scores of the best combination are in the tuning files
+for name, file in [("Random Forest", "rf_tuning"), ("XGBoost", "xgb_tuning")]:
+    tune = pd.read_csv(f"{RESULT_DIR}/{file}.csv")
+    best = tune.loc[tune["rank_test_r2"] == 1].iloc[0]
+    fold_scores[name] = best[[f"split{i}_test_r2" for i in range(5)]].astype(float).values
 
-def fold_scores(result_dir, model_dir, split_fn):
-    """R2 of each of the 5 CV folds for the best setting of every model."""
-    X_tr, _, y_tr, _ = split_fn(pd.read_csv("data.csv"), "sale_price")
-    scores = {}
-    # Ridge: per-fold scores were not saved, so recompute them (fast) with the saved best settings
-    ridge = clone(joblib.load(f"{model_dir}/ridge.joblib"))   # same settings, untrained
-    scores["Ridge"] = cross_val_score(ridge, X_tr, y_tr, cv=CV, scoring="r2", n_jobs=-1)
-    # RF and XGBoost: per-fold scores of the best combination are in the tuning files
-    for name, file in [("Random Forest", "rf_tuning"), ("XGBoost", "xgb_tuning")]:
-        tune = pd.read_csv(f"{result_dir}/{file}.csv")
-        best = tune.loc[tune["rank_test_r2"] == 1].iloc[0]
-        scores[name] = best[[f"split{i}_test_r2" for i in range(5)]].astype(float).values
-    return scores
-
-
-fig, ax = plt.subplots(figsize=(9, 5.5))
-for v, (label, res_dir, mod_dir, split_fn, color) in enumerate(VERSIONS):
-    if not os.path.exists(res_dir):
-        print("skipped", label, "- folder", res_dir, "not found")
-        continue
-    scores = fold_scores(res_dir, mod_dir, split_fn)
-    positions = np.arange(len(BOX_MODELS)) * 3 + v                       # pairs of boxes per model
-    data = [scores[m] for m in BOX_MODELS]
-    ax.boxplot(data, positions=positions, widths=0.7, patch_artist=True,
-               boxprops={"facecolor": color, "alpha": 0.6, "color": color},
-               medianprops={"color": "black"}, whiskerprops={"color": color}, capprops={"color": color},
-               flierprops={"markeredgecolor": color})
-    for pos, s in zip(positions, data):                                   # mean +- std above each box
-        ax.text(pos, s.max() + 0.006, f"{s.mean():.3f}\n± {s.std():.3f}", ha="center", va="bottom", fontsize=8)
-    ax.plot([], [], "s", color=color, alpha=0.6, label=label)             # legend entry
-ax.set_xticks(np.arange(len(BOX_MODELS)) * 3 + 0.5, BOX_MODELS)
-ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=2)   # below the plot
+data = [fold_scores[m] for m in BOX_MODELS]
+fig, ax = plt.subplots(figsize=(8, 5))
+ax.boxplot(data, positions=np.arange(len(BOX_MODELS)), widths=0.5, patch_artist=True,
+           boxprops={"facecolor": BLUE, "alpha": 0.6, "color": BLUE},
+           medianprops={"color": "black"}, whiskerprops={"color": BLUE}, capprops={"color": BLUE},
+           flierprops={"markeredgecolor": BLUE})
+for pos, s in enumerate(data):                               # mean +- std above each box
+    ax.text(pos, s.max() + 0.002, f"{s.mean():.3f}\n± {s.std():.3f}", ha="center", va="bottom", fontsize=9)
+ax.set_xticks(np.arange(len(BOX_MODELS)), BOX_MODELS)
 ax.margins(y=0.15)
 style(ax, "Cross-validation R² per fold (5 folds)", "", "R² on log(price)")
-save(fig, "04b_cv_boxplot_duplicates")
+save(fig, "04b_cv_boxplot")
 
 
 # 5. Train vs CV R2 (overfitting gap)
