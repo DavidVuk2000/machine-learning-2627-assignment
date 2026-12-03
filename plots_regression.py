@@ -1,6 +1,6 @@
-# Regression plots + SHAP - made only from the saved files of regression_final.py (no retraining).
-# Run it after regression_final.py. All figures go to Figures/regression/.
-# Needs: python -m pip install shap
+# Regression plots + SHAP - made only from the saved files of regression_final.py.
+#  All figures go to Figures/regression/.
+# Needs: python -m pip install shap --> shap isthe tool that makes the beeswarm plots used for interpreting the model's results
 
 import os
 import json
@@ -22,8 +22,7 @@ N_SAMPLE_XGB = 3000             # test cars explained by SHAP for XGBoost
 N_SAMPLE_RF = 300               # fewer for RF: its trees are fully grown, so SHAP is much slower
 os.makedirs(OUT, exist_ok=True)
 
-BLUE, ORANGE, GREY = "#2a78d6", "#eb6834", "#9c9a92"
-MODELS = ["Dummy", "Ridge", "Random Forest", "XGBoost"]
+BLUE, ORANGE = "#2a78d6", "#eb6834"
 
 
 def style(ax, title, xlabel, ylabel):
@@ -44,8 +43,6 @@ def save(fig, name):
 
 # Load the saved results
 
-cv = pd.read_csv(f"{RESULT_DIR}/cv_scores.csv").set_index("model").loc[MODELS]
-test = pd.read_csv(f"{RESULT_DIR}/test_scores.csv").set_index("model").loc[MODELS]
 preds = pd.read_csv(f"{RESULT_DIR}/test_predictions.csv")
 with open(f"{RESULT_DIR}/best_params.json") as f:
     FINAL = json.load(f)["final_model"]               # model chosen on CV, e.g. "XGBoost"
@@ -68,40 +65,8 @@ style(ax, f"{FINAL} - predicted vs actual (test set)", "Actual price ($)", "Pred
 save(fig, "01_predicted_vs_actual")
 
 
-# 3. Error per price range (final model): MAE in each price bin
+# 2. Boxplot of the 5 CV fold scores per model: how stable is each model across folds?
 
-bins = [500, 5_000, 10_000, 20_000, 40_000, 80_000, 300_000]
-labels = ["0.5-5k", "5-10k", "10-20k", "20-40k", "40-80k", "80-300k"]
-price_bin = pd.cut(true_price, bins=bins, labels=labels, include_lowest=True)
-abs_err = (pred_price - true_price).abs()
-per_bin = pd.DataFrame({"bin": price_bin, "err": abs_err}).groupby("bin", observed=False)["err"].agg(["mean", "size"])
-fig, ax = plt.subplots(figsize=(8, 5))
-bars = ax.bar(per_bin.index.astype(str), per_bin["mean"], color=BLUE)
-for bar, n in zip(bars, per_bin["size"]):
-    ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height(), f"n={n}",
-            ha="center", va="bottom", fontsize=9, color="#555")
-style(ax, f"{FINAL} - mean absolute error per price range (test set)", "Actual price range ($)", "MAE ($)")
-save(fig, "03_error_per_price_range")
-
-
-# 4. CV R2 vs test R2 for all models
-
-x = np.arange(len(MODELS))
-fig, ax = plt.subplots(figsize=(8, 5))
-cv_bars = ax.bar(x - 0.2, cv["CV_R2_log"], 0.4, yerr=cv["CV_R2_std"], color=BLUE, label="cross-validation")
-test_bars = ax.bar(x + 0.2, test["test_R2_log"], 0.4, color=ORANGE, label="test set")
-ax.bar_label(cv_bars, fmt="%.3f", padding=3, fontsize=9)       # value above each bar
-ax.bar_label(test_bars, fmt="%.3f", padding=3, fontsize=9)
-ax.set_ylim(top=1.0)                                            # room for the labels
-ax.set_xticks(x, MODELS)
-ax.axhline(0, color=GREY, linewidth=0.8)
-ax.legend(frameon=False)
-style(ax, "R² on log(price) - cross-validation vs test", "", "R²")
-save(fig, "04_cv_vs_test_r2")
-
-
-# 4b. Boxplot of the 5 CV fold scores per model: how stable is each model across folds?
-#     (Dummy left out: it sits at R2 ~ 0 and would squash the scale)
 
 CV = KFold(n_splits=5, shuffle=True, random_state=42)        # same folds as in regression_final.py
 BOX_MODELS = ["Ridge", "Random Forest", "XGBoost"]
@@ -131,48 +96,7 @@ style(ax, "Cross-validation R² per fold (5 folds)", "", "R² on log(price)")
 save(fig, "04b_cv_boxplot")
 
 
-# 5. Train vs CV R2 (overfitting gap)
-
-fig, ax = plt.subplots(figsize=(8, 5))
-ax.bar(x - 0.2, cv["train_R2_log"], 0.4, color=GREY, label="train")
-ax.bar(x + 0.2, cv["CV_R2_log"], 0.4, color=BLUE, label="cross-validation")
-for i, gap in enumerate(cv["train_R2_log"] - cv["CV_R2_log"]):
-    ax.text(i, max(cv["train_R2_log"].iloc[i], cv["CV_R2_log"].iloc[i]) + 0.01, f"gap {gap:.2f}",
-            ha="center", fontsize=9, color="#555")
-ax.set_xticks(x, MODELS)
-ax.axhline(0, color=GREY, linewidth=0.8)
-ax.set_ylim(top=1.08)                                       # room for the legend and gap labels
-ax.legend(frameon=False, loc="upper left", ncol=2)
-style(ax, "Train vs cross-validation R² (overfitting check)", "", "R² on log(price)")
-save(fig, "05_train_vs_cv_r2")
-
-
-# 6. Test MAE and RMSE in dollars for all models
-
-fig, ax = plt.subplots(figsize=(8, 5))
-ax.bar(x - 0.2, test["test_MAE_$"], 0.4, color=BLUE, label="MAE")
-ax.bar(x + 0.2, test["test_RMSE_$"], 0.4, color=ORANGE, label="RMSE")
-ax.set_xticks(x, MODELS)
-ax.legend(frameon=False)
-style(ax, "Test error in dollars", "", "$")
-save(fig, "06_test_mae_rmse")
-
-
-# 7-8. Tuning results: CV R2 of every tried combination
-
-for i, (name, file) in enumerate([("Random Forest", "rf_tuning"), ("XGBoost", "xgb_tuning")], start=7):
-    tune = pd.read_csv(f"{RESULT_DIR}/{file}.csv").sort_values("mean_test_r2").reset_index(drop=True)
-    fig, ax = plt.subplots(figsize=(8, 5))
-    ax.errorbar(tune.index, tune["mean_test_r2"], yerr=tune["std_test_r2"], fmt="o",
-                color=BLUE, ecolor="#86b6ef", capsize=3, label="cross-validation (± std)")
-    ax.plot(tune.index, tune["mean_train_r2"], "o", color=GREY, label="train")
-    ax.legend(frameon=False)
-    ax.set_xticks(tune.index)                                   # one tick per combination
-    style(ax, f"{name} - all tried hyperparameter combinations", "Combination (sorted by CV R²)", "R² on log(price)")
-    save(fig, f"0{i}_{file}")
-
-
-# 9. Permutation importance of the final model (original features, test set)
+# 3. Permutation importance of the final model (original features, test set)
 
 raw = pd.read_csv("data.csv")
 X_train, X_test, y_train, y_test = split_data(raw, "sale_price")    # same split as training, no training
@@ -191,7 +115,7 @@ save(fig, "09_permutation_importance")
 imp.sort_values(ascending=False).to_csv(f"{RESULT_DIR}/permutation_importance.csv")
 
 
-# 10. Built-in feature importance of the final tree model (after encoding)
+# 4. Built-in feature importance of the final tree model (after encoding)
 
 if FINAL in ["XGBoost", "Random Forest"]:
     names = model.named_steps["prep"].get_feature_names_out()
@@ -204,7 +128,7 @@ if FINAL in ["XGBoost", "Random Forest"]:
     save(fig, "10_builtin_feature_importance")
 
 
-# 11-12. SHAP beeswarm: which features push the predicted price up (right) or down (left)
+# 5. SHAP beeswarm: which features push the predicted price up (right) or down (left)
 
 def shap_beeswarm(pipeline, n_sample, title, filename, csv_name=None):
     """Explain a sample of test cars with SHAP and save the beeswarm plot."""
@@ -220,16 +144,16 @@ def shap_beeswarm(pipeline, n_sample, title, filename, csv_name=None):
     plt.savefig(f"{OUT}/{filename}.png", dpi=150)
     plt.close()
     print("saved", f"{OUT}/{filename}.png")
-    if csv_name:                                                     # mean |SHAP| per feature, for the report
+    if csv_name:                                                     # mean |SHAP| per feature
         mean_abs = pd.Series(np.abs(values.values).mean(axis=0), index=X_enc.columns).sort_values(ascending=False)
         mean_abs.to_csv(f"{RESULT_DIR}/{csv_name}.csv")
 
 
-# 11. XGBoost, the final model
+# 6. XGBoost, the final model
 shap_beeswarm(joblib.load(f"{MODEL_DIR}/xgb_best.joblib"), N_SAMPLE_XGB,
               "XGBoost - SHAP values (test set sample)", "11_shap_beeswarm", "shap_mean_abs")
 
-# 12. Random Forest, to check the patterns are not specific to one model
+# 7. Random Forest, to check the patterns are not specific to one model
 shap_beeswarm(joblib.load(f"{MODEL_DIR}/rf_best.joblib"), N_SAMPLE_RF,
               "Random Forest - SHAP values (test set sample)", "12_shap_beeswarm_rf")
 
